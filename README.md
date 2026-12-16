@@ -432,6 +432,8 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 ## Documentation
 
+To embed deja in another tool, start with the [integration guide](docs/INTEGRATING.md) and check the [changelog](CHANGELOG.md) for recent changes.
+
 - [Getting started](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [Architecture](docs/ARCHITECTURE.md) · [CLI & configuration reference](https://vshulcz.github.io/deja-vu/guide/commands.html)
 - [Compaction recovery](docs/compaction.md) · [Security model](docs/SECURITY-MODEL.md) · [Session format registry](https://vshulcz.github.io/deja-vu/registry/README.html)
 - [Where sessions are stored](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
