@@ -512,6 +512,8 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	modelProvider := seedProvider
 	lastTokenTotal := seedLastTokens
 	var events []model.Message
+	// Where s.Messages holds an async message, see codexAsyncMessage.
+	async := map[int]bool{}
 	var trae *traeTurns
 	if s.Harness == "trae" {
 		trae = newTraeTurns()
@@ -558,6 +560,11 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 					delete(calls, id)
 				}
 			}
+			for i := range async {
+				if i >= inheritedAt {
+					delete(async, i)
+				}
+			}
 			inheritedAt = -1
 			return
 		}
@@ -576,6 +583,11 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		}
 		if trae != nil {
 			trae.record(&s, m, payload, cwd, t, calls)
+			return
+		}
+		if txt := codexAsyncMessage(m, payload); txt != "" {
+			async[len(s.Messages)] = true
+			s.Messages = append(s.Messages, model.Message{Role: "assistant", Text: txt, Time: t})
 			return
 		}
 		// A local compaction writes {"type":"compacted","payload":{"message":
@@ -664,11 +676,12 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	}
 	// Only when the roled stream said nothing: an older rollout that carries
 	// its turns as events alone still has to be readable.
-	// A compaction summary is not the roled stream speaking.
+	// A compaction summary is not the roled stream speaking, and neither is an
+	// async message, which is an event itself.
 	// Decided for the rollout, not for the read: a tail written between an
 	// event and the response_item that repeats it holds only the event, and
 	// keeping it stored the turn twice once the response_item came in.
-	if onlySummaries(s.Messages) && len(events) > 0 && (roledBefore == nil || !roledBefore()) {
+	if onlySummaries(withoutIndexes(s.Messages, async)) && len(events) > 0 && (roledBefore == nil || !roledBefore()) {
 		s.Messages = append(events, s.Messages...)
 		sort.SliceStable(s.Messages, func(i, j int) bool { return s.Messages[i].Time.Before(s.Messages[j].Time) })
 	}
@@ -684,6 +697,35 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	}
 	resolveHomeOrEmptyProject(&s)
 	return []model.Session{s}, err
+}
+
+// withoutIndexes returns the messages of ms whose index is not in drop.
+func withoutIndexes(ms []model.Message, drop map[int]bool) []model.Message {
+	if len(drop) == 0 {
+		return ms
+	}
+	kept := make([]model.Message, 0, len(ms))
+	for i := range ms {
+		if !drop[i] {
+			kept = append(kept, ms[i])
+		}
+	}
+	return kept
+}
+
+// codexAsyncMessage returns the text of a question or a status update that the
+// agent sent without waiting for its turn to end. Codex records it only as an
+// item_completed event: unlike every other message it has no response_item, so
+// it is no copy to be dropped (#6974).
+func codexAsyncMessage(m, payload map[string]any) string {
+	if str(m["type"]) != "event_msg" || str(payload["type"]) != "item_completed" {
+		return ""
+	}
+	item, _ := payload["item"].(map[string]any)
+	if str(item["type"]) != "AgentMessage" || str(item["delivery"]) != "async" {
+		return ""
+	}
+	return textFromContent(item["content"])
 }
 
 // The VS Code extension wraps every real input in a fixed two-part envelope:
